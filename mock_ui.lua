@@ -1,59 +1,70 @@
 -- =====================================================================
--- LOCAL MOCK UI (CHỈ HIỂN THỊ & TƯƠNG TÁC CỤC BỘ TRÊN MÁY BẠN)
--- Mô phỏng: 1h, 40m -> FREE xanh lá -> Fruit Spinner trượt ngang -> Banner & Tool
+-- GACHA CLIENT + SERVER GỘP (LOCAL MOCK - CHẠY ĐƯỢC BẰNG 1 DÒNG LOADSTRING)
+-- Bao gồm: Predictor trái đỏ + Gacha Box + Fruit Spinner trượt ngang + Tool
 -- =====================================================================
 
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
-local localPlayer = Players.LocalPlayer
-if not localPlayer then return end
+local player = Players.LocalPlayer
+if not player then return end
 
 local function getGuiParent()
 	local ok, core = pcall(function() return CoreGui end)
-	if ok and core then
-		return core
-	end
-	return localPlayer:WaitForChild("PlayerGui")
+	if ok and core then return core end
+	return player:WaitForChild("PlayerGui")
 end
 
 local guiParent = getGuiParent()
 if not guiParent then return end
 
+-- Dọn UI & Tool cũ nếu chạy lại
 pcall(function()
-	local old = guiParent:FindFirstChild("MockGachaVideoSystem")
+	local old = guiParent:FindFirstChild("GachaGui")
 	if old then old:Destroy() end
 end)
 
-local function clearOldMockTools()
-	for _, container in ipairs({localPlayer:FindFirstChild("Backpack"), localPlayer.Character}) do
-		if container then
-			for _, item in ipairs(container:GetChildren()) do
-				if item:IsA("Tool") and item:GetAttribute("IsLocalMockFruit") then
-					item:Destroy()
-				end
+for _, container in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
+	if container then
+		for _, item in ipairs(container:GetChildren()) do
+			if item:IsA("Tool") and item:GetAttribute("IsMockGachaFruit") then
+				item:Destroy()
 			end
 		end
 	end
 end
-clearOldMockTools()
 
-local redMythicals = {
-	{ name = "Tiger", rarity = "MYTHICAL", color = Color3.fromRGB(235, 64, 78) },
-	{ name = "Shadow", rarity = "MYTHICAL", color = Color3.fromRGB(220, 48, 72) },
-	{ name = "Yeti", rarity = "MYTHICAL", color = Color3.fromRGB(245, 76, 92) },
+local RARITY_COLORS = {
+	Common    = Color3.fromRGB(190, 190, 190),
+	Uncommon  = Color3.fromRGB(80, 160, 255),
+	Rare      = Color3.fromRGB(170, 90, 255),
+	Legendary = Color3.fromRGB(255, 80, 200),
+	Mythical  = Color3.fromRGB(255, 50, 50), -- đỏ
 }
 
-local reelPool = {
-	{ name = "Blade", rarity = "COMMON", color = Color3.fromRGB(168, 85, 247) },
-	{ name = "Flame", rarity = "UNCOMMON", color = Color3.fromRGB(251, 146, 60) },
-	{ name = "Smoke", rarity = "COMMON", color = Color3.fromRGB(148, 163, 184) },
-	{ name = "Dark", rarity = "UNCOMMON", color = Color3.fromRGB(71, 85, 105) },
-	{ name = "Rubber", rarity = "RARE", color = Color3.fromRGB(244, 114, 182) },
-	{ name = "Tiger", rarity = "MYTHICAL", color = Color3.fromRGB(235, 64, 78) },
-	{ name = "Shadow", rarity = "MYTHICAL", color = Color3.fromRGB(220, 48, 72) },
-	{ name = "Yeti", rarity = "MYTHICAL", color = Color3.fromRGB(245, 76, 92) },
+local FRUITS = {
+	{ Name = "Rocket", Rarity = "Common" },
+	{ Name = "Spin",   Rarity = "Common" },
+	{ Name = "Spike",  Rarity = "Common" },
+	{ Name = "Smoke",  Rarity = "Common" },
+	{ Name = "Flame",  Rarity = "Uncommon" },
+	{ Name = "Ice",    Rarity = "Uncommon" },
+	{ Name = "Light",  Rarity = "Rare" },
+	{ Name = "Magma",  Rarity = "Rare" },
+	{ Name = "Rubber", Rarity = "Rare" },
+	{ Name = "Shadow", Rarity = "Mythical" },
+	{ Name = "Tiger",  Rarity = "Mythical" },
+	{ Name = "Yeti",   Rarity = "Mythical" },
+	{ Name = "Dragon", Rarity = "Mythical" },
+}
+
+local RED_FRUITS = {
+	{ Name = "Tiger",  Rarity = "Mythical" },
+	{ Name = "Yeti",   Rarity = "Mythical" },
+	{ Name = "Shadow", Rarity = "Mythical" },
+	{ Name = "Dragon", Rarity = "Mythical" },
 }
 
 local state = {
@@ -61,517 +72,474 @@ local state = {
 	boostLuck = false,
 	bypassTime = false,
 	bypassMoney = false,
-	isScanning = false,
-	isSpinning = false,
 	lockedFruit = nil,
-	cooldownSec = 6000, -- 1h, 40m
+	cooldownEnd = os.time() + 6000, -- 1h 40m (100 phút)
 }
 
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "MockGachaVideoSystem"
-screenGui.ResetOnSpawn = false
-pcall(function() screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling end)
-screenGui.Parent = guiParent
-
--- Banner trên cùng: "Congratulations! You unboxed <Fruit>"
-local topBanner = Instance.new("Frame")
-topBanner.Size = UDim2.new(0, 380, 0, 46)
-topBanner.Position = UDim2.new(0.5, -190, 0, 14)
-topBanner.BackgroundColor3 = Color3.fromRGB(18, 22, 34)
-topBanner.BorderSizePixel = 0
-topBanner.Visible = false
-topBanner.Parent = screenGui
-Instance.new("UICorner", topBanner).CornerRadius = UDim.new(0, 8)
-local bannerStroke = Instance.new("UIStroke", topBanner)
-bannerStroke.Color = Color3.fromRGB(235, 64, 78)
-bannerStroke.Thickness = 1.5
-
-local topBannerText = Instance.new("TextLabel")
-topBannerText.Size = UDim2.new(1, -16, 1, 0)
-topBannerText.Position = UDim2.new(0, 8, 0, 0)
-topBannerText.BackgroundTransparency = 1
-topBannerText.Text = ""
-topBannerText.TextColor3 = Color3.fromRGB(255, 255, 255)
-topBannerText.Font = Enum.Font.GothamBold
-topBannerText.TextSize = 14
-topBannerText.TextWrapped = true
-topBannerText.Parent = topBanner
-
-local function showBanner(msg, strokeColor)
-	topBannerText.Text = msg
-	bannerStroke.Color = strokeColor or Color3.fromRGB(235, 64, 78)
-	topBanner.Visible = true
-	task.delay(3.5, function()
-		if topBannerText.Text == msg then
-			topBanner.Visible = false
-		end
-	end)
+local function make(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
 end
 
--- Khung Fruit Spin Predictor bên trái
-local predFrame = Instance.new("Frame")
-predFrame.Size = UDim2.new(0, 315, 0, 425)
-predFrame.Position = UDim2.new(0.03, 0, 0.16, 0)
-predFrame.BackgroundColor3 = Color3.fromRGB(16, 20, 34)
-predFrame.BorderSizePixel = 0
-predFrame.Active = true
-predFrame.Draggable = true
-predFrame.Parent = screenGui
-Instance.new("UICorner", predFrame).CornerRadius = UDim.new(0, 12)
-local predStroke = Instance.new("UIStroke", predFrame)
-predStroke.Color = Color3.fromRGB(70, 95, 165)
-predStroke.Thickness = 1.5
+local function corner(obj, r)
+	make("UICorner", { CornerRadius = UDim.new(0, r or 8) }, obj)
+end
 
-local predTitle = Instance.new("TextLabel")
-predTitle.Size = UDim2.new(1, -24, 0, 34)
-predTitle.Position = UDim2.new(0, 12, 0, 8)
-predTitle.BackgroundTransparency = 1
-predTitle.Text = "Fruit Spin Predictor (Mock)"
-predTitle.TextColor3 = Color3.fromRGB(245, 248, 255)
-predTitle.Font = Enum.Font.GothamBold
-predTitle.TextSize = 15
-predTitle.TextXAlignment = Enum.TextXAlignment.Left
-predTitle.Parent = predFrame
+---------------------------------------------------------------------
+-- GUI GỐC
+---------------------------------------------------------------------
+local gui = make("ScreenGui", {
+	Name = "GachaGui", ResetOnSpawn = false, IgnoreGuiInset = true,
+	DisplayOrder = 50,
+}, guiParent)
 
-local enableToggle = Instance.new("TextButton")
-enableToggle.Size = UDim2.new(1, -24, 0, 36)
-enableToggle.Position = UDim2.new(0, 12, 0, 46)
-enableToggle.BackgroundColor3 = Color3.fromRGB(32, 38, 58)
-enableToggle.Text = "Enable Fruit Predictor: OFF"
-enableToggle.TextColor3 = Color3.fromRGB(220, 226, 242)
-enableToggle.Font = Enum.Font.GothamSemibold
-enableToggle.TextSize = 13
-enableToggle.Parent = predFrame
-Instance.new("UICorner", enableToggle).CornerRadius = UDim.new(0, 8)
+---------------------------------------------------------------------
+-- BẢNG ĐIỀU KHIỂN PREDICTOR & BYPASS (GÓC TRÁI)
+---------------------------------------------------------------------
+local ctrlPanel = make("Frame", {
+	Size = UDim2.fromOffset(300, 355),
+	Position = UDim2.new(0.03, 0, 0.2, 0),
+	BackgroundColor3 = Color3.fromRGB(16, 20, 34),
+	Active = true, Draggable = true,
+}, gui)
+corner(ctrlPanel, 12)
+make("UIStroke", { Color = Color3.fromRGB(255, 50, 50), Thickness = 1.5 }, ctrlPanel)
 
-local function createOpt(labelText, xPos, getFn, setFn)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(0, 91, 0, 38)
-	b.Position = UDim2.new(0, xPos, 0, 90)
-	b.BackgroundColor3 = Color3.fromRGB(26, 32, 48)
-	b.Text = labelText
-	b.TextColor3 = Color3.fromRGB(205, 212, 228)
-	b.Font = Enum.Font.GothamSemibold
-	b.TextSize = 12
-	b.TextWrapped = true
-	b.Parent = predFrame
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-	local st = Instance.new("UIStroke", b)
-	st.Color = Color3.fromRGB(55, 65, 92)
-	st.Thickness = 1
+make("TextLabel", {
+	Size = UDim2.new(1, -20, 0, 34), Position = UDim2.fromOffset(12, 6),
+	BackgroundTransparency = 1, Text = "Fruit Spin Predictor (Mock)",
+	Font = Enum.Font.GothamBold, TextSize = 15,
+	TextColor3 = Color3.fromRGB(245, 248, 255),
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, ctrlPanel)
 
+local predToggle = make("TextButton", {
+	Size = UDim2.new(1, -24, 0, 34), Position = UDim2.fromOffset(12, 44),
+	BackgroundColor3 = Color3.fromRGB(32, 38, 58),
+	Text = "Enable Predictor: OFF", Font = Enum.Font.GothamSemibold, TextSize = 13,
+	TextColor3 = Color3.new(1, 1, 1),
+}, ctrlPanel)
+corner(predToggle, 8)
+
+local function makeOptBtn(text, x, getter, setter)
+	local b = make("TextButton", {
+		Size = UDim2.fromOffset(86, 36), Position = UDim2.fromOffset(x, 86),
+		BackgroundColor3 = Color3.fromRGB(26, 32, 48),
+		Text = text, Font = Enum.Font.GothamSemibold, TextSize = 11,
+		TextColor3 = Color3.fromRGB(210, 215, 230), TextWrapped = true,
+	}, ctrlPanel)
+	corner(b, 8)
+	local st = make("UIStroke", { Color = Color3.fromRGB(55, 65, 92), Thickness = 1 }, b)
 	b.MouseButton1Click:Connect(function()
-		local nv = not getFn()
-		setFn(nv)
-		if nv then
-			b.BackgroundColor3 = Color3.fromRGB(22, 85, 52)
-			st.Color = Color3.fromRGB(52, 211, 153)
-		else
-			b.BackgroundColor3 = Color3.fromRGB(26, 32, 48)
-			st.Color = Color3.fromRGB(55, 65, 92)
-		end
+		local nv = not getter()
+		setter(nv)
+		b.BackgroundColor3 = nv and Color3.fromRGB(22, 85, 52) or Color3.fromRGB(26, 32, 48)
+		st.Color = nv and Color3.fromRGB(60, 200, 70) or Color3.fromRGB(55, 65, 92)
 	end)
 end
 
-createOpt("Boost Luck", 12, function() return state.boostLuck end, function(v) state.boostLuck = v end)
-createOpt("Bypass Time", 111, function() return state.bypassTime end, function(v) state.bypassTime = v end)
-createOpt("Bypass Money", 210, function() return state.bypassMoney end, function(v) state.bypassMoney = v end)
+makeOptBtn("Boost Luck", 12, function() return state.boostLuck end, function(v) state.boostLuck = v end)
+makeOptBtn("Bypass Time", 107, function() return state.bypassTime end, function(v) state.bypassTime = v end)
+makeOptBtn("Bypass Money", 202, function() return state.bypassMoney end, function(v) state.bypassMoney = v end)
 
-local cardBox = Instance.new("Frame")
-cardBox.Size = UDim2.new(1, -24, 0, 165)
-cardBox.Position = UDim2.new(0, 12, 0, 136)
-cardBox.BackgroundColor3 = Color3.fromRGB(23, 25, 38)
-cardBox.Parent = predFrame
-Instance.new("UICorner", cardBox).CornerRadius = UDim.new(0, 10)
+local predBox = make("Frame", {
+	Size = UDim2.new(1, -24, 0, 125), Position = UDim2.fromOffset(12, 130),
+	BackgroundColor3 = Color3.fromRGB(24, 24, 34),
+}, ctrlPanel)
+corner(predBox, 10)
 
-local statusLbl = Instance.new("TextLabel")
-statusLbl.Size = UDim2.new(1, -16, 0, 22)
-statusLbl.Position = UDim2.new(0, 8, 0, 6)
-statusLbl.BackgroundTransparency = 1
-statusLbl.Text = "Waiting"
-statusLbl.TextColor3 = Color3.fromRGB(160, 172, 198)
-statusLbl.Font = Enum.Font.Gotham
-statusLbl.TextSize = 12
-statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-statusLbl.Parent = cardBox
+local predStatus = make("TextLabel", {
+	Size = UDim2.new(1, -16, 0, 22), Position = UDim2.fromOffset(8, 6),
+	BackgroundTransparency = 1, Text = "Waiting",
+	Font = Enum.Font.Gotham, TextSize = 12,
+	TextColor3 = Color3.fromRGB(165, 175, 200), TextXAlignment = Enum.TextXAlignment.Left,
+}, predBox)
 
-local fruitLbl = Instance.new("TextLabel")
-fruitLbl.Size = UDim2.new(1, -16, 0, 68)
-fruitLbl.Position = UDim2.new(0, 8, 0, 42)
-fruitLbl.BackgroundTransparency = 1
-fruitLbl.Text = "?"
-fruitLbl.TextColor3 = Color3.fromRGB(235, 64, 78)
-fruitLbl.Font = Enum.Font.GothamBold
-fruitLbl.TextSize = 26
-fruitLbl.Parent = cardBox
+local predName = make("TextLabel", {
+	Size = UDim2.new(1, -16, 0, 56), Position = UDim2.fromOffset(8, 32),
+	BackgroundTransparency = 1, Text = "?",
+	Font = Enum.Font.GothamBlack, TextSize = 26,
+	TextColor3 = RARITY_COLORS.Mythical,
+}, predBox)
 
-local rarityLbl = Instance.new("TextLabel")
-rarityLbl.Size = UDim2.new(1, -16, 0, 24)
-rarityLbl.Position = UDim2.new(0, 8, 0, 124)
-rarityLbl.BackgroundTransparency = 1
-rarityLbl.Text = "MYTHICAL ONLY (MOCK)"
-rarityLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
-rarityLbl.Font = Enum.Font.GothamBold
-rarityLbl.TextSize = 12
-rarityLbl.Parent = cardBox
+make("TextLabel", {
+	Size = UDim2.new(1, -16, 0, 22), Position = UDim2.fromOffset(8, 94),
+	BackgroundTransparency = 1, Text = "MYTHICAL ONLY",
+	Font = Enum.Font.GothamBold, TextSize = 12,
+	TextColor3 = RARITY_COLORS.Mythical,
+}, predBox)
 
-local refreshBtn = Instance.new("TextButton")
-refreshBtn.Size = UDim2.new(1, -24, 0, 36)
-refreshBtn.Position = UDim2.new(0, 12, 0, 310)
-refreshBtn.BackgroundColor3 = Color3.fromRGB(44, 56, 86)
-refreshBtn.Text = "Refresh Fruit"
-refreshBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-refreshBtn.Font = Enum.Font.GothamBold
-refreshBtn.TextSize = 13
-refreshBtn.Parent = predFrame
-Instance.new("UICorner", refreshBtn).CornerRadius = UDim.new(0, 8)
+local refreshPredBtn = make("TextButton", {
+	Size = UDim2.new(1, -24, 0, 34), Position = UDim2.fromOffset(12, 265),
+	BackgroundColor3 = Color3.fromRGB(44, 56, 86),
+	Text = "Refresh Red Fruit", Font = Enum.Font.GothamBold, TextSize = 13,
+	TextColor3 = Color3.new(1, 1, 1),
+}, ctrlPanel)
+corner(refreshPredBtn, 8)
 
-local openBoxBtn = Instance.new("TextButton")
-openBoxBtn.Size = UDim2.new(1, -24, 0, 34)
-openBoxBtn.Position = UDim2.new(0, 12, 0, 353)
-openBoxBtn.BackgroundColor3 = Color3.fromRGB(30, 40, 62)
-openBoxBtn.Text = "Open Gacha Box (Mock)"
-openBoxBtn.TextColor3 = Color3.fromRGB(215, 225, 245)
-openBoxBtn.Font = Enum.Font.GothamSemibold
-openBoxBtn.TextSize = 13
-openBoxBtn.Parent = predFrame
-Instance.new("UICorner", openBoxBtn).CornerRadius = UDim.new(0, 8)
+local openGachaBtn = make("TextButton", {
+	Size = UDim2.new(1, -24, 0, 36), Position = UDim2.fromOffset(12, 307),
+	BackgroundColor3 = Color3.fromRGB(255, 185, 35),
+	Text = "Open Gacha Box", Font = Enum.Font.GothamBlack, TextSize = 14,
+	TextColor3 = Color3.fromRGB(25, 25, 25),
+}, ctrlPanel)
+corner(openGachaBtn, 8)
 
-local hintLbl = Instance.new("TextLabel")
-hintLbl.Size = UDim2.new(1, -24, 0, 20)
-hintLbl.Position = UDim2.new(0, 12, 0, 394)
-hintLbl.BackgroundTransparency = 1
-hintLbl.Text = "RightControl = Hide/Show | Local Mock"
-hintLbl.TextColor3 = Color3.fromRGB(135, 148, 175)
-hintLbl.Font = Enum.Font.Gotham
-hintLbl.TextSize = 11
-hintLbl.Parent = predFrame
+---------------------------------------------------------------------
+-- BẢNG GACHA BOX (TỪ GachaClient)
+---------------------------------------------------------------------
+local main = make("Frame", {
+	Size = UDim2.fromOffset(460, 300),
+	Position = UDim2.fromScale(0.5, 0.5),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = Color3.fromRGB(35, 35, 40),
+	Visible = false, Active = true, Draggable = true,
+}, gui)
+corner(main, 10)
+make("UIStroke", { Color = Color3.fromRGB(0, 0, 0), Thickness = 3 }, main)
 
--- Hộp Gacha Box mô phỏng (hiện 1h, 40m khi chưa bật đủ, hiện FREE xanh lá khi đã bật)
-local gachaBoxFrame = Instance.new("Frame")
-gachaBoxFrame.Size = UDim2.new(0, 380, 0, 235)
-gachaBoxFrame.Position = UDim2.new(0.55, -190, 0.25, 0)
-gachaBoxFrame.BackgroundColor3 = Color3.fromRGB(242, 168, 38)
-gachaBoxFrame.BorderSizePixel = 0
-gachaBoxFrame.Visible = false
-gachaBoxFrame.Active = true
-gachaBoxFrame.Draggable = true
-gachaBoxFrame.Parent = screenGui
-Instance.new("UICorner", gachaBoxFrame).CornerRadius = UDim.new(0, 12)
+local header = make("Frame", {
+	Size = UDim2.new(1, 0, 0, 44),
+	BackgroundColor3 = Color3.fromRGB(255, 205, 40),
+}, main)
+corner(header, 10)
+make("TextLabel", {
+	Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+	Text = "Gacha Box", Font = Enum.Font.GothamBlack, TextSize = 26,
+	TextColor3 = Color3.fromRGB(30, 30, 30),
+}, header)
 
-local gachaTitle = Instance.new("TextLabel")
-gachaTitle.Size = UDim2.new(1, -50, 0, 34)
-gachaTitle.Position = UDim2.new(0, 14, 0, 8)
-gachaTitle.BackgroundTransparency = 1
-gachaTitle.Text = "Gacha Box (Local Mock)"
-gachaTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
-gachaTitle.Font = Enum.Font.GothamBold
-gachaTitle.TextSize = 18
-gachaTitle.TextXAlignment = Enum.TextXAlignment.Left
-gachaTitle.Parent = gachaBoxFrame
+local closeBtn = make("TextButton", {
+	Size = UDim2.fromOffset(34, 34), Position = UDim2.new(1, -40, 0, 5),
+	BackgroundColor3 = Color3.fromRGB(220, 40, 40),
+	Text = "X", Font = Enum.Font.GothamBlack, TextSize = 20,
+	TextColor3 = Color3.new(1, 1, 1),
+}, header)
+corner(closeBtn, 6)
 
-local gachaClose = Instance.new("TextButton")
-gachaClose.Size = UDim2.new(0, 32, 0, 32)
-gachaClose.Position = UDim2.new(1, -40, 0, 8)
-gachaClose.BackgroundColor3 = Color3.fromRGB(220, 48, 58)
-gachaClose.Text = "X"
-gachaClose.TextColor3 = Color3.fromRGB(255, 255, 255)
-gachaClose.Font = Enum.Font.GothamBold
-gachaClose.TextSize = 15
-gachaClose.Parent = gachaBoxFrame
-Instance.new("UICorner", gachaClose).CornerRadius = UDim.new(0, 8)
+local cards = make("Frame", {
+	Size = UDim2.new(1, -30, 0, 140), Position = UDim2.fromOffset(15, 60),
+	BackgroundTransparency = 1,
+}, main)
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	Padding = UDim.new(0, 10),
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+}, cards)
 
-local gachaPreview = Instance.new("Frame")
-gachaPreview.Size = UDim2.new(1, -28, 0, 115)
-gachaPreview.Position = UDim2.new(0, 14, 0, 46)
-gachaPreview.BackgroundColor3 = Color3.fromRGB(48, 24, 38)
-gachaPreview.Parent = gachaBoxFrame
-Instance.new("UICorner", gachaPreview).CornerRadius = UDim.new(0, 10)
+for _, r in ipairs({ "Rare", "Legendary", "Mythical" }) do
+	local c = make("Frame", {
+		Size = UDim2.fromOffset(130, 140),
+		BackgroundColor3 = Color3.fromRGB(20, 20, 24),
+	}, cards)
+	corner(c, 8)
+	make("UIStroke", { Color = RARITY_COLORS[r], Thickness = 2 }, c)
+	make("TextLabel", {
+		Size = UDim2.fromScale(1, 0.6), BackgroundTransparency = 1,
+		Text = "?", Font = Enum.Font.GothamBlack, TextSize = 56,
+		TextColor3 = RARITY_COLORS[r],
+	}, c)
+	make("TextLabel", {
+		Size = UDim2.fromScale(1, 0.25), Position = UDim2.fromScale(0, 0.7),
+		BackgroundTransparency = 1, Text = r, Font = Enum.Font.GothamBold,
+		TextSize = 18, TextColor3 = Color3.new(1, 1, 1),
+	}, c)
+end
 
-local gachaPreviewText = Instance.new("TextLabel")
-gachaPreviewText.Size = UDim2.new(1, -16, 1, 0)
-gachaPreviewText.Position = UDim2.new(0, 8, 0, 0)
-gachaPreviewText.BackgroundTransparency = 1
-gachaPreviewText.Text = "Rare  |  Legendary  |  Mythical"
-gachaPreviewText.TextColor3 = Color3.fromRGB(255, 120, 130)
-gachaPreviewText.Font = Enum.Font.GothamBold
-gachaPreviewText.TextSize = 15
-gachaPreviewText.Parent = gachaPreview
+local rollBtn = make("TextButton", {
+	Size = UDim2.fromOffset(180, 46),
+	Position = UDim2.new(0.5, -90, 1, -62),
+	BackgroundColor3 = Color3.fromRGB(220, 45, 55),
+	Text = "100:00", Font = Enum.Font.GothamBlack, TextSize = 26,
+	TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = true,
+}, main)
+corner(rollBtn, 8)
+make("UIStroke", { Color = Color3.fromRGB(0, 0, 0), Thickness = 2 }, rollBtn)
 
-local gachaActionBtn = Instance.new("TextButton")
-gachaActionBtn.Size = UDim2.new(1, -28, 0, 46)
-gachaActionBtn.Position = UDim2.new(0, 14, 0, 172)
-gachaActionBtn.BackgroundColor3 = Color3.fromRGB(220, 48, 58)
-gachaActionBtn.Text = "1h, 40m"
-gachaActionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-gachaActionBtn.Font = Enum.Font.GothamBold
-gachaActionBtn.TextSize = 18
-gachaActionBtn.Parent = gachaBoxFrame
-Instance.new("UICorner", gachaActionBtn).CornerRadius = UDim.new(0, 8)
+---------------------------------------------------------------------
+-- FRUIT SPINNER (DẢI QUAY NGANG TỪ GachaClient)
+---------------------------------------------------------------------
+local CARD_W, CARD_GAP, VIEW_W = 110, 10, 600
+local STEP = CARD_W + CARD_GAP
 
-gachaClose.MouseButton1Click:Connect(function()
-	gachaBoxFrame.Visible = false
-end)
+local spinner = make("Frame", {
+	Size = UDim2.fromOffset(VIEW_W, 200),
+	Position = UDim2.fromScale(0.5, 0.5),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = Color3.fromRGB(10, 14, 22),
+	BackgroundTransparency = 0.15,
+	Visible = false,
+}, gui)
+corner(spinner, 10)
 
--- Bảng Fruit Spinner trượt ngang (hiện khi bấm FREE xanh lá)
-local spinnerWin = Instance.new("Frame")
-spinnerWin.Size = UDim2.new(0, 470, 0, 195)
-spinnerWin.Position = UDim2.new(0.5, -235, 0.5, -95)
-spinnerWin.BackgroundColor3 = Color3.fromRGB(22, 28, 44)
-spinnerWin.BorderSizePixel = 0
-spinnerWin.Visible = false
-spinnerWin.Parent = screenGui
-Instance.new("UICorner", spinnerWin).CornerRadius = UDim.new(0, 12)
-local spStroke = Instance.new("UIStroke", spinnerWin)
-spStroke.Color = Color3.fromRGB(70, 130, 230)
-spStroke.Thickness = 2
+make("TextLabel", {
+	Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1,
+	Text = "Fruit Spinner", Font = Enum.Font.GothamBold, TextSize = 24,
+	TextColor3 = Color3.fromRGB(110, 190, 255),
+}, spinner)
 
-local spHeader = Instance.new("TextLabel")
-spHeader.Size = UDim2.new(1, -20, 0, 32)
-spHeader.Position = UDim2.new(0, 10, 0, 6)
-spHeader.BackgroundTransparency = 1
-spHeader.Text = "Fruit Spinner (Local Mock)"
-spHeader.TextColor3 = Color3.fromRGB(255, 255, 255)
-spHeader.Font = Enum.Font.GothamBold
-spHeader.TextSize = 16
-spHeader.Parent = spinnerWin
+local viewport = make("Frame", {
+	Size = UDim2.new(1, 0, 0, 120), Position = UDim2.fromOffset(0, 50),
+	BackgroundTransparency = 1, ClipsDescendants = true,
+}, spinner)
 
-local reelClip = Instance.new("Frame")
-reelClip.Size = UDim2.new(1, -28, 0, 118)
-reelClip.Position = UDim2.new(0, 14, 0, 44)
-reelClip.BackgroundColor3 = Color3.fromRGB(14, 18, 30)
-reelClip.ClipsDescendants = true
-reelClip.Parent = spinnerWin
-Instance.new("UICorner", reelClip).CornerRadius = UDim.new(0, 10)
+local strip = make("Frame", {
+	Size = UDim2.fromOffset(10, 120), BackgroundTransparency = 1,
+}, viewport)
 
-local centerPointer = Instance.new("Frame")
-centerPointer.Size = UDim2.new(0, 4, 1, 0)
-centerPointer.Position = UDim2.new(0.5, -2, 0, 0)
-centerPointer.BackgroundColor3 = Color3.fromRGB(250, 204, 21)
-centerPointer.BorderSizePixel = 0
-centerPointer.ZIndex = 5
-centerPointer.Parent = reelClip
+make("TextLabel", {
+	Size = UDim2.fromOffset(30, 20), Position = UDim2.new(0.5, -15, 0, 30),
+	BackgroundTransparency = 1, Text = "▼", TextSize = 20,
+	TextColor3 = Color3.fromRGB(255, 220, 60), Font = Enum.Font.GothamBold,
+}, spinner)
+make("TextLabel", {
+	Size = UDim2.fromOffset(30, 20), Position = UDim2.new(0.5, -15, 0, 172),
+	BackgroundTransparency = 1, Text = "▲", TextSize = 20,
+	TextColor3 = Color3.fromRGB(255, 220, 60), Font = Enum.Font.GothamBold,
+}, spinner)
 
-local reelStrip = Instance.new("Frame")
-reelStrip.Size = UDim2.new(0, 2400, 1, 0)
-reelStrip.Position = UDim2.new(0, 0, 0, 0)
-reelStrip.BackgroundTransparency = 1
-reelStrip.Parent = reelClip
+---------------------------------------------------------------------
+-- BANNER TÊN TRÁI + THÔNG BÁO TOAST
+---------------------------------------------------------------------
+local banner = make("TextLabel", {
+	Size = UDim2.fromOffset(500, 90), Position = UDim2.fromScale(0.5, 0.18),
+	AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1,
+	Text = "", Font = Enum.Font.GothamBlack, TextSize = 64,
+	TextStrokeTransparency = 0, Visible = false,
+}, gui)
 
-local function createMockFruitTool(fruitObj)
-	local backpack = localPlayer:FindFirstChild("Backpack")
+local toast = make("TextLabel", {
+	Size = UDim2.fromOffset(520, 40), Position = UDim2.fromScale(0.5, 0.08),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = Color3.fromRGB(20, 20, 24), BackgroundTransparency = 0.2,
+	Text = "", Font = Enum.Font.GothamBold, TextSize = 20,
+	TextColor3 = Color3.new(1, 1, 1), Visible = false,
+}, gui)
+corner(toast, 8)
+
+local toastId = 0
+local function notify(text, rarity)
+	toastId += 1
+	local id = toastId
+	toast.Text = text
+	toast.TextColor3 = RARITY_COLORS[rarity or "Common"] or Color3.new(1, 1, 1)
+	toast.Visible = true
+	task.delay(3.5, function()
+		if id == toastId then toast.Visible = false end
+	end)
+end
+
+---------------------------------------------------------------------
+-- TẠO TOOL TRÁI ÁC QUỶ CỤC BỘ (CẦM, ĂN, VỨT)
+---------------------------------------------------------------------
+local function giveLocalFruit(fruit)
+	local backpack = player:FindFirstChild("Backpack")
 	if not backpack then return end
 
 	local tool = Instance.new("Tool")
-	tool.Name = fruitObj.name .. " Fruit [Mock]"
-	tool.RequiresHandle = true
-	tool:SetAttribute("IsLocalMockFruit", true)
+	tool.Name = fruit.Name .. " Fruit"
+	tool.ToolTip = fruit.Rarity
+	tool.CanBeDropped = true
+	tool:SetAttribute("Rarity", fruit.Rarity)
+	tool:SetAttribute("IsMockGachaFruit", true)
 
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
-	handle.Size = Vector3.new(1.5, 1.5, 1.5)
-	handle.Color = fruitObj.color
+	handle.Shape = Enum.PartType.Ball
+	handle.Size = Vector3.new(1.3, 1.3, 1.3)
+	handle.Color = RARITY_COLORS[fruit.Rarity]
 	handle.Material = Enum.Material.Neon
 	handle.Parent = tool
 
+	local eaten = false
 	tool.Activated:Connect(function()
-		showBanner("You ate " .. fruitObj.name .. " Fruit (Local Mock only)", fruitObj.color)
-		pcall(function()
-			game:GetService("StarterGui"):SetCore("ChatMakeSystemMessage", {
-				Text = "[Mock] You consumed " .. fruitObj.name .. " Fruit (visual only).",
-				Color = Color3.fromRGB(255, 105, 120),
-			})
-		end)
+		if eaten then return end
+		eaten = true
 		tool:Destroy()
+		notify("You ate the " .. fruit.Name .. " Fruit!", fruit.Rarity)
 	end)
 
 	local dropConn
 	tool.Equipped:Connect(function()
 		dropConn = UserInputService.InputBegan:Connect(function(inp, gp)
-			if not gp and inp.KeyCode == Enum.KeyCode.G and tool.Parent == localPlayer.Character then
-				showBanner("Dropped " .. fruitObj.name .. " Fruit (Local Mock)", Color3.fromRGB(203, 213, 225))
+			if not gp and inp.KeyCode == Enum.KeyCode.Backspace and tool.Parent == player.Character then
 				tool:Destroy()
+				notify("Dropped " .. fruit.Name .. " Fruit!", fruit.Rarity)
 			end
 		end)
 	end)
-
 	tool.Unequipped:Connect(function()
-		if dropConn then
-			dropConn:Disconnect()
-			dropConn = nil
-		end
+		if dropConn then dropConn:Disconnect() dropConn = nil end
 	end)
 
 	tool.Parent = backpack
 end
 
-local function randomRedMythical()
-	return redMythicals[math.random(1, #redMythicals)]
-end
+---------------------------------------------------------------------
+-- LOGIC QUAY & ĐỒNG BỘ PREDICTOR
+---------------------------------------------------------------------
+local busy = false
 
-local function scanPredictor()
-	if not state.predictorOn or state.isScanning then return end
-	state.isScanning = true
-	statusLbl.Text = "Scanning..."
-	rarityLbl.Text = "MYTHICAL ONLY (MOCK)"
-
+local function scanRedFruit()
+	if not state.predictorOn then return end
+	predStatus.Text = "Scanning..."
 	for _ = 1, 10 do
-		if not state.predictorOn then
-			state.isScanning = false
-			return
-		end
-		local f = randomRedMythical()
-		fruitLbl.Text = f.name
-		fruitLbl.TextColor3 = f.color
+		if not state.predictorOn then return end
+		local r = RED_FRUITS[math.random(#RED_FRUITS)]
+		predName.Text = r.Name
 		task.wait(0.06)
 	end
-
-	local chosen = randomRedMythical()
-	state.lockedFruit = chosen
-	fruitLbl.Text = chosen.name
-	fruitLbl.TextColor3 = chosen.color
-	statusLbl.Text = "Detected (" .. chosen.name .. ")"
-	state.isScanning = false
+	local win = RED_FRUITS[math.random(#RED_FRUITS)]
+	state.lockedFruit = win
+	predName.Text = win.Name
+	predStatus.Text = "Detected: " .. win.Name
 end
 
-local function buildReelCards(finalFruit)
-	for _, ch in ipairs(reelStrip:GetChildren()) do
-		ch:Destroy()
-	end
-	local count = 24
-	local stopIndex = 19
-	for idx = 1, count do
-		local itemData = (idx == stopIndex) and finalFruit or reelPool[math.random(1, #reelPool)]
-		local card = Instance.new("Frame")
-		card.Size = UDim2.new(0, 112, 0, 96)
-		card.Position = UDim2.new(0, (idx - 1) * 120 + 8, 0, 11)
-		card.BackgroundColor3 = Color3.fromRGB(30, 36, 56)
-		card.Parent = reelStrip
-		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-		local st = Instance.new("UIStroke", card)
-		st.Color = itemData.color
-		st.Thickness = 1.5
-
-		local nLbl = Instance.new("TextLabel")
-		nLbl.Size = UDim2.new(1, -8, 0, 44)
-		nLbl.Position = UDim2.new(0, 4, 0, 18)
-		nLbl.BackgroundTransparency = 1
-		nLbl.Text = itemData.name
-		nLbl.TextColor3 = itemData.color
-		nLbl.Font = Enum.Font.GothamBold
-		nLbl.TextSize = 16
-		nLbl.Parent = card
-
-		local rLbl = Instance.new("TextLabel")
-		rLbl.Size = UDim2.new(1, -8, 0, 20)
-		rLbl.Position = UDim2.new(0, 4, 0, 64)
-		rLbl.BackgroundTransparency = 1
-		rLbl.Text = itemData.rarity
-		rLbl.TextColor3 = Color3.fromRGB(210, 218, 235)
-		rLbl.Font = Enum.Font.Gotham
-		rLbl.TextSize = 10
-		rLbl.Parent = card
-	end
-	return stopIndex
+local function isBypassReady()
+	return state.bypassTime and state.bypassMoney
 end
 
-local function runHorizontalSpinner()
-	if state.isSpinning then return end
-	state.isSpinning = true
-	gachaBoxFrame.Visible = false
-	spinnerWin.Visible = true
-
-	local targetFruit = state.lockedFruit or randomRedMythical()
-	state.lockedFruit = nil
-
-	local stopIdx = buildReelCards(targetFruit)
-	local clipCenter = reelClip.AbsoluteSize.X * 0.5
-	if clipCenter <= 0 then clipCenter = 221 end
-	local cardCenter = (stopIdx - 1) * 120 + 8 + 56
-	local targetX = math.min(0, clipCenter - cardCenter)
-
-	reelStrip.Position = UDim2.new(0, 0, 0, 0)
-	local steps = 36
-	for s = 1, steps do
-		local t = s / steps
-		local eased = 1 - (1 - t) ^ 3
-		reelStrip.Position = UDim2.new(0, targetX * eased, 0, 0)
-		task.wait(0.03)
+local function refreshButton()
+	if busy then return end
+	if isBypassReady() then
+		rollBtn.Text = "FREE"
+		rollBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 70)
+		return
 	end
-	reelStrip.Position = UDim2.new(0, targetX, 0, 0)
-
-	task.wait(0.35)
-	spinnerWin.Visible = false
-	createMockFruitTool(targetFruit)
-	showBanner("Congratulations! You unboxed " .. targetFruit.name .. " (Local Mock)", targetFruit.color)
-
-	state.isSpinning = false
-	if state.predictorOn then
-		task.spawn(scanPredictor)
+	local waitSec = state.cooldownEnd - os.time()
+	if waitSec <= 0 then
+		state.cooldownEnd = os.time() + 6000
+		waitSec = 6000
 	end
+	local h = waitSec // 3600
+	local m = (waitSec % 3600) // 60
+	rollBtn.Text = string.format("%dh, %02dm", h, m)
+	rollBtn.BackgroundColor3 = Color3.fromRGB(220, 45, 55)
 end
 
--- Cập nhật nút 1h, 40m đỏ <-> FREE xanh lá khi bật Bypass Time + Bypass Money
 task.spawn(function()
-	while screenGui.Parent do
-		local isFree = state.bypassTime and state.bypassMoney
-		if isFree then
-			gachaActionBtn.Text = "FREE"
-			gachaActionBtn.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
-			gachaActionBtn.TextColor3 = Color3.fromRGB(12, 26, 15)
-		else
-			if state.cooldownSec > 0 then
-				state.cooldownSec -= 1
-			else
-				state.cooldownSec = 6000
-			end
-			local h = math.floor(state.cooldownSec / 3600)
-			local m = math.floor((state.cooldownSec % 3600) / 60)
-			gachaActionBtn.Text = string.format("%dh, %02dm", h, m)
-			gachaActionBtn.BackgroundColor3 = Color3.fromRGB(220, 48, 58)
-			gachaActionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		end
-		task.wait(1)
+	while gui.Parent do
+		refreshButton()
+		task.wait(0.5)
 	end
 end)
 
-enableToggle.MouseButton1Click:Connect(function()
+predToggle.MouseButton1Click:Connect(function()
 	state.predictorOn = not state.predictorOn
 	if state.predictorOn then
-		enableToggle.Text = "Enable Fruit Predictor: ON"
-		enableToggle.BackgroundColor3 = Color3.fromRGB(30, 110, 220)
-		task.spawn(scanPredictor)
+		predToggle.Text = "Enable Predictor: ON"
+		predToggle.BackgroundColor3 = Color3.fromRGB(30, 110, 220)
+		task.spawn(scanRedFruit)
 	else
-		enableToggle.Text = "Enable Fruit Predictor: OFF"
-		enableToggle.BackgroundColor3 = Color3.fromRGB(32, 38, 58)
-		statusLbl.Text = "Waiting"
-		fruitLbl.Text = "?"
-		fruitLbl.TextColor3 = Color3.fromRGB(235, 64, 78)
+		predToggle.Text = "Enable Predictor: OFF"
+		predToggle.BackgroundColor3 = Color3.fromRGB(32, 38, 58)
+		predStatus.Text = "Waiting"
+		predName.Text = "?"
 	end
 end)
 
-refreshBtn.MouseButton1Click:Connect(function()
+refreshPredBtn.MouseButton1Click:Connect(function()
 	if state.predictorOn then
-		task.spawn(scanPredictor)
+		task.spawn(scanRedFruit)
 	else
-		showBanner("Turn on Enable Fruit Predictor first", Color3.fromRGB(248, 113, 113))
+		notify("Turn on Enable Predictor first!", "Mythical")
 	end
 end)
 
-openBoxBtn.MouseButton1Click:Connect(function()
-	gachaBoxFrame.Visible = not gachaBoxFrame.Visible
+openGachaBtn.MouseButton1Click:Connect(function()
+	if not busy then
+		main.Visible = not main.Visible
+		refreshButton()
+	end
 end)
 
-gachaActionBtn.MouseButton1Click:Connect(function()
-	if state.bypassTime and state.bypassMoney then
-		task.spawn(runHorizontalSpinner)
-	else
-		showBanner("Turn on Bypass Time & Bypass Money to unlock FREE", Color3.fromRGB(248, 113, 113))
+closeBtn.MouseButton1Click:Connect(function()
+	if not busy then main.Visible = false end
+end)
+
+rollBtn.MouseButton1Click:Connect(function()
+	if busy then return end
+	if not isBypassReady() then
+		notify("Wait " .. rollBtn.Text .. " or enable Bypass Time & Money!", "Mythical")
+		return
+	end
+
+	busy = true
+	main.Visible = false
+
+	local winner = state.lockedFruit or RED_FRUITS[math.random(#RED_FRUITS)]
+	state.lockedFruit = nil
+
+	local WIN_INDEX = 35
+	local reel = {}
+	for i = 1, 40 do
+		reel[i] = (i == WIN_INDEX) and winner or FRUITS[math.random(#FRUITS)]
+	end
+
+	strip:ClearAllChildren()
+	strip.Size = UDim2.fromOffset(#reel * STEP, 120)
+	strip.Position = UDim2.fromOffset(0, 0)
+
+	for i, f in ipairs(reel) do
+		local col = RARITY_COLORS[f.Rarity]
+		local c = make("Frame", {
+			Size = UDim2.fromOffset(CARD_W, 120),
+			Position = UDim2.fromOffset((i - 1) * STEP, 0),
+			BackgroundColor3 = Color3.fromRGB(235, 235, 240),
+		}, strip)
+		corner(c, 8)
+		local orb = make("Frame", {
+			Size = UDim2.fromOffset(46, 46), Position = UDim2.new(0.5, -23, 0, 10),
+			BackgroundColor3 = col,
+		}, c)
+		corner(orb, 23)
+		make("TextLabel", {
+			Size = UDim2.new(1, 0, 0, 26), Position = UDim2.fromOffset(0, 62),
+			BackgroundTransparency = 1, Text = f.Name,
+			Font = Enum.Font.GothamBlack, TextSize = 22,
+			TextColor3 = Color3.fromRGB(30, 30, 30),
+		}, c)
+		make("TextLabel", {
+			Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 90),
+			BackgroundTransparency = 1, Text = f.Rarity,
+			Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = col,
+		}, c)
+	end
+
+	spinner.Visible = true
+
+	local jitter = math.random(-35, 35)
+	local finalX = (VIEW_W / 2) - ((WIN_INDEX - 1) * STEP + CARD_W / 2 + jitter)
+	local tween = TweenService:Create(strip,
+		TweenInfo.new(5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+		{ Position = UDim2.fromOffset(finalX, 0) })
+	tween:Play()
+	tween.Completed:Wait()
+
+	task.wait(0.8)
+	spinner.Visible = false
+
+	giveLocalFruit(winner)
+	banner.Text = winner.Name
+	banner.TextColor3 = RARITY_COLORS[winner.Rarity]
+	banner.Visible = true
+	notify("Congratulations! You unboxed " .. winner.Name .. " Fruit", winner.Rarity)
+
+	task.wait(2.2)
+	banner.Visible = false
+	busy = false
+	main.Visible = true
+	refreshButton()
+
+	if state.predictorOn then
+		task.spawn(scanRedFruit)
 	end
 end)
 
 UserInputService.InputBegan:Connect(function(inp, gp)
 	if not gp and inp.KeyCode == Enum.KeyCode.RightControl then
-		predFrame.Visible = not predFrame.Visible
+		ctrlPanel.Visible = not ctrlPanel.Visible
 	end
 end)
